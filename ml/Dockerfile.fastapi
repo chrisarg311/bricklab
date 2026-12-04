@@ -1,6 +1,8 @@
 FROM python:3.11-slim
 
 WORKDIR /app
+# celery 5.7 workers do not put the working directory on sys.path
+ENV PYTHONPATH=/app
 
 # Depth endpoint deps only — fast build, small image
 RUN pip install --no-cache-dir \
