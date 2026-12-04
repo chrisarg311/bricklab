@@ -39,6 +39,8 @@ celery_app.conf.update(
     accept_content=["json"],
     timezone="UTC",
     enable_utc=True,
+    # the worker in compose.yaml consumes only this queue
+    task_default_queue="default",
     # Retry failed tasks at most twice with a short back-off
     task_acks_late=True,
     task_reject_on_worker_lost=True,

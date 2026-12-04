@@ -30,9 +30,12 @@ dependencies = [
     "scipy>=1.10",
     # brick layout optimizer (brick_optimizer), Apache-2.0
     "ortools>=9.10",
-    "sqlalchemy>=2.0.49",
+    # 2.1 defaults postgresql:// to psycopg 3; we ship psycopg2
+    "sqlalchemy>=2.0.49,<2.1",
     # API + worker deps (Phase 1)
     "fastapi>=0.110",
+    # 1.46 changed get_logger(); fastapi 0.165 calls the old signature and every request fails
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.29",
     "python-multipart>=0.0.9",
     "celery[redis]>=5.3",
