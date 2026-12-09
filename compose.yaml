@@ -9,7 +9,7 @@ services:
     ports:
       - "3000:3000"
     env_file:
-      - .env.local    # CLERK_SECRET_KEY — gitignored, share via password manager
+      - .env.local    # CLERK_SECRET_KEY, copied from .env.example; gitignored
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -60,7 +60,7 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_PROFILE: pictobrickwebapp
       AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
-      # Clerk JWT verification (Phase 2)
+      # Clerk's public keys for checking sign-in tokens; this instance matches the publishable key
       CLERK_JWKS_URL: ${CLERK_JWKS_URL:-https://measured-collie-77.clerk.accounts.dev/.well-known/jwks.json}
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_bWVhc3VyZWQtY29sbGllLTc3LmNsZXJrLmFjY291bnRzLmRldiQ
     depends_on:

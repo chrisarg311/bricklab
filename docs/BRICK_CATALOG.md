@@ -112,6 +112,19 @@ Prices are US dollars each and stock is as read from the US store on **2026-10-1
 Out-of-stock parts are kept in the layout and flagged in the parts list, so the layout doesn't depend on that
 day's stock.
 
+### Updating prices and stock
+
+Prices are typed in by hand; nothing downloads them. To refresh them:
+
+1. Open the Pick a Brick store in a browser and search for a store ID, for example `3001`.
+2. Open the part and click each kit color (White, Black, Bright Red). The page address then ends in
+   `selectedElement=<element ID>`, and the price shows as "each / $x". A crossed-out color is out of stock.
+3. In `ml/src/ptb_ml/brick_optimizer/store_parts.py`, update the `(element ID, price, in stock)` entry for that
+   part and color in `PARTS`. The green base plates are at the end of the same table.
+4. Set `PRICES_AS_OF` to the day you read them, and update the tables above.
+5. Run the tests (`make test`) and one model (`make bricks GLB=ml/samples/simple_low_poly_house.glb`) to check the
+   order total in `bom.json`.
+
 ## Reference
 
 Shapes and sizes follow the standard parts listed in the public BrickLink catalog
