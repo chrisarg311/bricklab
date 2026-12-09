@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brick Viewer</title>
+<style>
+  :root { --bg:#f4f4f2; --card:#ffffff; --ink:#1b1b1a; --ink2:#5d5c58; --line:#dddcd7; --accent:#2a78d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding:16px 20px 8px; }
+  h1 { font-size:20px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--ink2); margin:0; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 20px; }
+  .bar label { color:var(--ink2); font-size:13px; }
+  select, button, input[type=file] { font:inherit; }
+  select, button { padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #drop { border:1.5px dashed #b9b8b2; border-radius:8px; padding:6px 12px; color:var(--ink2); cursor:pointer; }
+  #drop.over { border-color:var(--accent); color:var(--accent); }
+  .panels { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; padding:0 20px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .panel h2 { font-size:14px; margin:0; padding:10px 12px 0; font-weight:600; }
+  .panel p { margin:0; padding:0 12px; color:var(--ink2); font-size:12.5px; min-height:19px; }
+  .view { height:400px; cursor:grab; }
+  .row { display:flex; gap:12px; align-items:center; padding:12px 20px; }
+  .row input[type=range] { flex:1; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:10px; padding:0 20px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat .k { color:var(--ink2); font-size:12px; } .stat .v { font-size:20px; font-weight:600; }
+  .bottom { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:12px; padding:12px 20px 30px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .sw { display:inline-block; width:11px; height:11px; border-radius:2px; border:1px solid #0002; vertical-align:-1px; margin-right:6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .card h3 { margin:0 0 8px; font-size:14px; }
+  ol.steps { margin:0; padding-left:18px; color:var(--ink2); }
+  ol.steps li { margin-bottom:6px; }
+  #status { color:var(--ink2); }
+  #status.err { color:#c0392b; }
+  .oos { font-size:11px; color:#b54708; background:#fef0c7; border-radius:4px; padding:1px 5px; margin-left:4px; }
+  tr.tot td { font-weight:600; border-top:2px solid var(--line); }
+  td.warn { color:#b54708; }
+  td a { color:var(--accent); }
+  @media (max-width: 900px) { .panels, .bottom { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>3D model → brick model</h1>
+  <p class="sub">Pick a .glb house model. The server turns it into a brick grid, then fills the grid with the fewest bricks from our 20-brick catalog.</p>
+</header>
+
+<div class="bar">
+  <label>Sample</label><select id="sample"><option value="">choose…</option></select>
+  <span id="drop">or drop / click to pick a .glb<input id="file" type="file" accept=".glb" hidden></span>
+  <label>Size</label>
+  <select id="studs"><option>12</option><option selected>16</option><option>20</option><option>24</option></select>
+  <label>Up axis</label>
+  <select id="up"><option value="y">Y (most models)</option><option value="z">Z (Carlos's output)</option></select>
+  <button id="run" class="primary" disabled>Build bricks</button>
+  <span id="status">Choose a model to start.</span>
+</div>
+
+<div class="panels">
+  <div class="panel"><h2>1. Original model</h2><p id="p1"></p><div class="view" id="v1"></div></div>
+  <div class="panel"><h2>2. Brick grid</h2><p id="p2"></p><div class="view" id="v2"></div></div>
+  <div class="panel"><h2>3. Brick model</h2><p id="p3"></p><div class="view" id="v3"></div></div>
+</div>
+
+<div class="row">
+  <label>Show layers up to</label>
+  <input id="cut" type="range" min="1" max="100" value="100">
+  <span id="cutv" style="min-width:90px"></span>
+  <label><input id="byPart" type="checkbox"> Color bricks by shape</label>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<div class="bottom">
+  <div class="card"><h3>Parts list and order</h3><table id="bom"><tr><td style="color:var(--ink2)">Run a model to see its parts.</td></tr></table></div>
+  <div class="card"><h3>What happens</h3>
+    <ol class="steps">
+      <li><b>Load and scale</b> the model so its longest side is the chosen number of studs; flat ground planes are removed.</li>
+      <li><b>Brick grid:</b> sample the surface, mark and color cells (1 stud × 1 plate), fill the inside, round heights to whole bricks, hollow to 2-stud walls.</li>
+      <li><b>Brick model:</b> reduce to white/black/red, solve each layer for the fewest bricks with staggered joints, support or drop floating pieces, add the green base plate.</li>
+      <li><b>Order:</b> each part is matched to its store design ID and element ID (shape + color) with the store price, so the kit can be ordered part by part.</li>
+    </ol>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const PLATE = 0.4;
+const HUE = {"1x1":"#E24B4A","1x2":"#EF9F27","1x3":"#97C459","1x4":"#1D9E75","1x6":"#378ADD","1x8":"#7F77DD",
+             "2x2":"#D4537E","2x3":"#5DCAA5","2x4":"#F0997B","2x6":"#888780","2x8":"#5F5E5A"};
+const $ = id => document.getElementById(id);
+
+// Three linked views sharing one camera position
+const views = ["v1","v2","v3"].map(id => {
+  const el = $(id);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setClearColor(0xeceae4);
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(0.6, 1, 0.8); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.25); fill.position.set(-0.8, 0.4, -0.6); scene.add(fill);
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 2000);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  const content = new THREE.Group(); scene.add(content);
+  return {el, renderer, scene, camera, controls, content};
+});
+let syncing = false;
+views.forEach(v => v.controls.addEventListener("change", () => {
+  if (syncing) return; syncing = true;
+  views.forEach(o => { if (o !== v) { o.camera.position.copy(v.camera.position); o.controls.target.copy(v.controls.target); o.controls.update(); } });
+  syncing = false; renderAll();
+}));
+function resize() {
+  views.forEach(v => { const w = v.el.clientWidth, h = v.el.clientHeight;
+    v.renderer.setSize(w, h); v.camera.aspect = w / h; v.camera.updateProjectionMatrix(); });
+  renderAll();
+}
+function renderAll() { views.forEach(v => v.renderer.render(v.scene, v.camera)); }
+window.addEventListener("resize", resize);
+function clear(v) { while (v.content.children.length) { const c = v.content.children.pop(); c.geometry && c.geometry.dispose(); } }
+function frame(size) {   // size = [x studs, height in plates, z studs]
+  const hgt = size[1] * PLATE, r = Math.max(size[0], hgt, size[2]) * 2.6;
+  views.forEach(v => { v.controls.target.set(0, hgt / 2, 0);
+    v.camera.position.set(r * 0.75, hgt / 2 + r * 0.5, r * 0.95); v.controls.update(); });
+}
+
+// State
+let glbBytes = null, glbName = "", result = null;
+const status = (t, err) => { $("status").textContent = t; $("status").className = err ? "err" : ""; };
+
+fetch("/api/samples").then(r => r.json()).then(list => list.forEach(s => {
+  const o = document.createElement("option"); o.value = s.path; o.textContent = s.name; $("sample").appendChild(o);
+}));
+$("sample").onchange = async e => {
+  if (!e.target.value) return;
+  const r = await fetch("/sample?path=" + encodeURIComponent(e.target.value));
+  setModel(await r.arrayBuffer(), e.target.value.split("/").pop());
+  $("up").value = "y";
+};
+$("drop").onclick = () => $("file").click();
+$("file").onchange = e => e.target.files[0] && readFile(e.target.files[0]);
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); e.dataTransfer.files[0] && readFile(e.dataTransfer.files[0]); };
+function readFile(f) { f.arrayBuffer().then(b => { $("sample").value = ""; setModel(b, f.name); }); }
+
+function setModel(bytes, name) {
+  glbBytes = bytes; glbName = name; result = null;
+  $("run").disabled = false;
+  [1,2,3].forEach(i => $("p" + i).textContent = "");
+  views.forEach(clear); $("stats").innerHTML = "";
+  showOriginal(); status(`${name} loaded. Press "Build bricks".`);
+}
+$("up").onchange = () => glbBytes && showOriginal();
+$("studs").onchange = () => glbBytes && showOriginal();
+
+function showOriginal() {
+  const v = views[0]; clear(v);
+  new THREE.GLTFLoader().parse(glbBytes.slice(0), "", gltf => {
+    const obj = gltf.scene;
+    // Matte preview: models without a material default to metal, which renders black here
+    obj.traverse(o => o.isMesh && [].concat(o.material).forEach(m => { if ("metalness" in m) m.metalness = 0; }));
+    if ($("up").value === "z") obj.rotation.x = -Math.PI / 2;
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
+    const s = (+$("studs").value) / Math.max(size.x, size.z);
+    const wrap = new THREE.Group(); wrap.add(obj); wrap.scale.setScalar(s);
+    const c = box.getCenter(new THREE.Vector3());
+    wrap.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+    v.content.add(wrap);
+    $("p1").textContent = glbName;
+    if (!result) frame([size.x * s, size.y * s / PLATE, size.z * s]);
+    renderAll();
+  }, err => status("Could not read that .glb: " + err.message, true));
+}
+
+$("run").onclick = async () => {
+  $("run").disabled = true; status("Building… (a few seconds)");
+  try {
+    const r = await fetch(`/api/run?studs=${$("studs").value}&up=${$("up").value}`, { method: "POST", body: glbBytes });
+    const data = await r.json();
+    if (data.error) throw new Error(data.error);
+    result = data; showResult();
+    status(`Done in ${(data.stats.voxel_s + data.stats.bricks_s).toFixed(1)} s.`);
+  } catch (e) { status("Failed: " + e.message, true); }
+  $("run").disabled = false;
+};
+
+function showResult() {
+  const g = result.grid, [X, Y, Z] = g.shape;
+  $("cut").max = Y + 1; $("cut").value = Y + 1;
+  frame([X, Y, Z]);
+  drawGrid(); drawBricks(); stats(); bom();
+}
+$("cut").oninput = () => result && (drawGrid(), drawBricks());
+$("byPart").onchange = () => result && drawBricks();
+
+function decodeCells() {
+  const raw = atob(result.grid.cells), buf = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+  return new Uint16Array(buf.buffer);
+}
+function drawGrid() {
+  const v = views[1]; clear(v);
+  const [X, Y, Z] = result.grid.shape, cells = decodeCells(), cut = +$("cut").value - 1;
+  const n = cells.length / 4, keep = [];
+  for (let i = 0; i < n; i++) if (cells[i*4+1] < cut) keep.push(i);
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.94, PLATE * 0.94, 0.94), new THREE.MeshLambertMaterial(), keep.length);
+  const m = new THREE.Matrix4(), col = new THREE.Color();
+  keep.forEach((i, k) => {
+    m.makeTranslation(cells[i*4] + 0.5 - X/2, (cells[i*4+1] + 0.5) * PLATE + PLATE, cells[i*4+2] + 0.5 - Z/2);
+    mesh.setMatrixAt(k, m); mesh.setColorAt(k, col.set(result.grid.palette[cells[i*4+3]]));
+  });
+  v.content.add(mesh);
+  $("p2").textContent = `${result.stats.grid} · ${result.stats.cells.toLocaleString()} filled cells`;
+  $("cutv").textContent = `${Math.min(cut, Y)} / ${Y} plates`;
+  renderAll();
+}
+// 45-degree roof tile, 2 studs deep, 1 long (scaled to its length), low edge at -x
+function roofTileGeometry() {
+  const H = 3 * PLATE, sh = new THREE.Shape();
+  sh.moveTo(-1, 0); sh.lineTo(1, 0); sh.lineTo(1, H); sh.lineTo(0, H); sh.lineTo(-1, 0.25 * H); sh.lineTo(-1, 0);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false });
+  g.translate(0, 0, -0.5);
+  return g;
+}
+const TILE_TURN = [0, Math.PI, -Math.PI / 2, Math.PI / 2];   // facing -x, +x, -z, +z
+
+function drawBricks() {
+  const v = views[2]; clear(v);
+  const b = result.bricks, kind = result.kind || [], facing = result.facing || [], base = b[0];
+  const cut = +$("cut").value, byPart = $("byPart").checked;
+  const ox = base[3] / 2, oz = base[4] / 2;
+  const idx = b.map((_, i) => i).filter(i => b[i][1] < cut + 1);
+  const boxes = idx.filter(i => !kind[i]), tiles = idx.filter(i => kind[i]);
+  let studs = 0;
+  boxes.forEach(i => studs += b[i][3] * b[i][4]);
+  tiles.forEach(i => studs += Math.max(b[i][3], b[i][4]));
+  const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), boxes.length);
+  const slope = new THREE.InstancedMesh(roofTileGeometry(), new THREE.MeshLambertMaterial(), tiles.length);
+  const stud = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.3, 0.17, 12), new THREE.MeshLambertMaterial(), studs);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+  let si = 0;
+  const colorOf = r => {
+    const [, , , w, d, h, R, G, B] = r, isBase = h === 1 && Math.min(w, d) >= 16;
+    const key = Math.min(w, d) + "x" + Math.max(w, d);
+    return col.set(byPart && !isBase ? (HUE[key] || "#888") : `rgb(${R},${G},${B})`);
+  };
+  const addStud = (cx, top, cz) => { m.makeTranslation(cx - ox, top + 0.08, cz - oz); stud.setMatrixAt(si, m); stud.setColorAt(si++, col); };
+  boxes.forEach((i, k) => {
+    const [x, y, z, w, d, h] = b[i]; colorOf(b[i]);
+    p.set(x + w/2 - ox, (y + h/2) * PLATE, z + d/2 - oz); s.set(w - 0.05, h * PLATE - 0.02, d - 0.05);
+    q.identity(); m.compose(p, q, s); body.setMatrixAt(k, m); body.setColorAt(k, col);
+    for (let a = 0; a < w; a++) for (let c = 0; c < d; c++) addStud(x + a + 0.5, (y + h) * PLATE, z + c + 0.5);
+  });
+  tiles.forEach((i, k) => {
+    const [x, y, z, w, d, h] = b[i], f = facing[i], len = f < 2 ? d : w; colorOf(b[i]);
+    p.set(x + w/2 - ox, y * PLATE, z + d/2 - oz); s.set((2 - 0.05) / 2, 1, len - 0.05);
+    q.setFromAxisAngle(up, TILE_TURN[f]); m.compose(p, q, s); slope.setMatrixAt(k, m); slope.setColorAt(k, col);
+    const top = (y + h) * PLATE;          // studs only on the high row
+    for (let a = 0; a < len; a++) {
+      if (f === 0) addStud(x + 1.5, top, z + a + 0.5);
+      else if (f === 1) addStud(x + 0.5, top, z + a + 0.5);
+      else if (f === 2) addStud(x + a + 0.5, top, z + 1.5);
+      else addStud(x + a + 0.5, top, z + 0.5);
+    }
+  });
+  stud.count = si;
+  v.content.add(body); v.content.add(slope); v.content.add(stud);
+  $("p3").textContent = `${result.stats.pieces} pieces incl. ${result.stats.base_plate} base plate`;
+  renderAll();
+}
+function stats() {
+  const s = result.stats, o = result.order, items = [
+    ["Pieces", s.pieces], ["Unique parts", s.unique_parts],
+    ["Order total", `$${o.total.toFixed(2)}`], ["Dropped (floating)", s.dropped],
+    ["Build time", (s.voxel_s + s.bricks_s).toFixed(1) + " s"]];
+  $("stats").innerHTML = items.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+}
+function bom() {
+  const sw = {White:"#ffffff", Black:"#212121", Red:"#c4281c", Green:"#4b974a"}, o = result.order;
+  const money = x => x == null ? "" : "$" + x.toFixed(2);
+  $("bom").innerHTML =
+    "<tr><th>Part</th><th>Color</th><th class='n'>Qty</th><th>Store ID</th><th>Element ID</th><th class='n'>Each</th><th class='n'>Total</th></tr>" +
+    result.bom.map(e => `<tr><td>${e.part}</td>
+      <td><span class="sw" style="background:${sw[e.color] || '#999'}"></span>${e.color}</td>
+      <td class="n">${e.quantity}</td>
+      <td>${e.design_id ? `<a href="${e.url}" target="_blank" rel="noopener">${e.design_id}</a>` : "–"}</td>
+      <td>${e.element_id || "not sold"}${e.in_stock === false ? ' <span class="oos">out of stock</span>' : ""}</td>
+      <td class="n">${money(e.unit_price)}</td><td class="n">${money(e.line_total)}</td></tr>`).join("") +
+    `<tr class="tot"><td colspan="6">Order total (${o.currency}, store prices as of ${o.prices_as_of})</td><td class="n">${money(o.total)}</td></tr>` +
+    (o.lines_out_of_stock ? `<tr><td colspan="7" class="warn">${o.lines_out_of_stock} line(s) out of stock in the store right now.</td></tr>` : "") +
+    (o.lines_not_in_store ? `<tr><td colspan="7" class="warn">${o.lines_not_in_store} line(s) not sold in the store.</td></tr>` : "");
+}
+resize();
+</script>
+</body>
+</html>
